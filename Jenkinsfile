@@ -15,7 +15,7 @@ pipeline {
                 }
             }
             steps {
-                sh 'pip install --no-cache-dir -r backend/requirements.txt'
+                sh 'HOME=/tmp pip install --no-cache-dir -r backend/requirements.txt'
                 sh 'python -m py_compile backend/main.py'
             }
         }
@@ -29,8 +29,8 @@ pipeline {
             }
             steps {
                 dir('frontend') {
-                    sh 'npm install'
-                    sh 'npm run build'
+                    sh 'HOME=/tmp npm install'
+                    sh 'HOME=/tmp npm run build'
                 }
             }
         }
