@@ -45,10 +45,10 @@ pipeline {
         stage('Smoke Test') {
             steps {
                 sh '''
-                    docker run -d --rm --name backend-smoke -p 8000:8000 $BACKEND_IMAGE
+                    docker run -d --rm --name backend-smoke -p 18000:8000 $BACKEND_IMAGE
                     sleep 8
-                    curl -sf http://localhost:8000/health
-                    curl -sf -X POST http://localhost:8000/submit \
+                    curl -sf http://localhost:18000/health
+                    curl -sf -X POST http://localhost:18000/submit \
                         -H "Content-Type: application/json" \
                         -d '{"name":"ci","email":"ci@test.com","age":30,"message":"smoke test"}'
                     docker stop backend-smoke
