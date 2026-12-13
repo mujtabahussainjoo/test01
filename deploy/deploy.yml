@@ -1,20 +1,182 @@
 ---
-- name: Deploy form-app containers
-  hosts: localhost
-  connection: local
+# Ansible deployment playbook for the form app (frontend + backend containers)
+# Usage:
+#   Deploy new version:      ansible-playbook -i inventory/dev.ini deploy.yml -e image_tag=abc1234
+#   Rollback to last-good:   ansible-playbook -i inventory/dev.ini deploy.yml -e use_last_good=true
+# Rollback also happens AUTOMATICALLY if a new deploy fails its health checks.
+- name: Deploy form app
+  hosts: all
+  become: true
   gather_facts: false
-  tasks:
-    - name: Start stack with docker compose
-      community.docker.docker_compose_v2:
-        project_src: "{{ playbook_dir }}"
-        state: present
-        pull: never
+  vars_files:
+    - vars.yml
 
-    - name: Wait for backend health
-      uri:
-        url: http://localhost:8000/health
-        status_code: 200
-      register: health
-      retries: 6
-      delay: 5
-      until: health.status == 200
+  pre_tasks:
+    - name: Resolve image tags (new deploy vs rollback)
+      block:
+        - name: Read last-good tags file
+          slurp:
+            src: "{{ app_state_dir }}/last-good.env"
+          register: last_good_raw
+          failed_when: false
+
+        - name: Parse last-good tags
+          set_fact:
+            last_good: "{{ last_good_raw.content | b64decode | regex_findall('([A-Z_]+)=(\\S+)') | items2dict }}"
+          when: last_good_raw.content is defined
+
+        - name: Rollback mode -> use last-good tags
+          set_fact:
+            backend_tag: "{{ last_good.BACKEND_TAG }}"
+            frontend_tag: "{{ last_good.FRONTEND_TAG }}"
+          when: (use_last_good | default(false) | bool) and (last_good.BACKEND_TAG is defined)
+
+        - name: Fail if rollback requested but no last-good record exists
+          fail:
+            msg: "Rollback requested but {{ app_state_dir }}/last-good.env has no previous deployment"
+          when: (use_last_good | default(false) | bool) and (last_good.BACKEND_TAG is not defined)
+
+        - name: New deploy -> use given tag
+          set_fact:
+            backend_tag: "{{ image_tag }}"
+            frontend_tag: "{{ image_tag }}"
+          when: not (use_last_good | default(false) | bool)
+
+    - name: Get ECR auth token (uses Jenkins IAM instance role)
+      command: "aws ecr get-login-password --region {{ aws_region }}"
+      delegate_to: localhost
+      become: false
+      run_once: true
+      register: ecr_token
+      changed_when: false
+
+  tasks:
+    - name: Deploy requested versions and verify health
+      block:
+        - name: Log in to ECR on target host
+          shell: "echo {{ ecr_token.stdout }} | docker login --username AWS --password-stdin {{ ecr_registry }}"
+          args:
+            executable: /bin/bash
+
+        - name: Ensure app state dir exists
+          file:
+            path: "{{ app_state_dir }}"
+            state: directory
+            mode: "0755"
+
+        - name: Pull backend image ({{ backend_tag }})
+          command: "docker pull {{ ecr_registry }}/{{ backend_repo }}:{{ backend_tag }}"
+          changed_when: true
+
+        - name: Pull frontend image ({{ frontend_tag }})
+          command: "docker pull {{ ecr_registry }}/{{ frontend_repo }}:{{ frontend_tag }}"
+          changed_when: true
+
+        - name: Ensure docker network exists
+          command: "docker network create {{ docker_network }}"
+          failed_when: false
+          changed_when: false
+
+        - name: Stop and remove old containers
+          command: "docker rm -f {{ item }}"
+          loop:
+            - "{{ backend_container }}"
+            - "{{ frontend_container }}"
+          failed_when: false
+          changed_when: true
+
+        - name: Start backend container
+          command: >
+            docker run -d --name {{ backend_container }}
+            --restart unless-stopped
+            --network {{ docker_network }}
+            -p {{ backend_port }}:8000
+            {{ ecr_registry }}/{{ backend_repo }}:{{ backend_tag }}
+
+        - name: Start frontend container
+          command: >
+            docker run -d --name {{ frontend_container }}
+            --restart unless-stopped
+            --network {{ docker_network }}
+            -p {{ frontend_port }}:3000
+            {{ ecr_registry }}/{{ frontend_repo }}:{{ frontend_tag }}
+
+        - name: Health check - backend /health
+          uri:
+            url: "http://localhost:{{ backend_port }}/health"
+            status_code: 200
+          register: backend_health
+          retries: 12
+          delay: 5
+          until: backend_health.status == 200
+
+        - name: Health check - frontend responds
+          uri:
+            url: "http://localhost:{{ frontend_port }}/"
+            status_code: 200
+          register: frontend_health
+          retries: 12
+          delay: 5
+          until: frontend_health.status == 200
+
+        - name: Record last-good tags
+          copy:
+            dest: "{{ app_state_dir }}/last-good.env"
+            content: |
+              BACKEND_TAG={{ backend_tag }}
+              FRONTEND_TAG={{ frontend_tag }}
+            mode: "0644"
+
+        - name: Log out of ECR
+          command: "docker logout {{ ecr_registry }}"
+          failed_when: false
+          changed_when: false
+
+      rescue:
+        - name: HEALTH CHECK FAILED - attempting automatic rollback
+          debug:
+            msg: "Deployment of {{ backend_tag }} failed health checks. Rolling back."
+
+        - name: Roll back backend to last-good
+          command: >
+            docker rm -f {{ backend_container }}
+          failed_when: false
+          changed_when: true
+          when: last_good.BACKEND_TAG is defined
+
+        - name: Roll back frontend to last-good
+          command: >
+            docker rm -f {{ frontend_container }}
+          failed_when: false
+          changed_when: true
+          when: last_good.FRONTEND_TAG is defined
+
+        - name: Restart previous backend
+          command: >
+            docker run -d --name {{ backend_container }}
+            --restart unless-stopped --network {{ docker_network }}
+            -p {{ backend_port }}:8000
+            {{ ecr_registry }}/{{ backend_repo }}:{{ last_good.BACKEND_TAG }}
+          when: last_good.BACKEND_TAG is defined
+
+        - name: Restart previous frontend
+          command: >
+            docker run -d --name {{ frontend_container }}
+            --restart unless-stopped --network {{ docker_network }}
+            -p {{ frontend_port }}:3000
+            {{ ecr_registry }}/{{ frontend_repo }}:{{ last_good.FRONTEND_TAG }}
+          when: last_good.FRONTEND_TAG is defined
+
+        - name: Verify rollback health
+          uri:
+            url: "http://localhost:{{ backend_port }}/health"
+            status_code: 200
+          retries: 6
+          delay: 5
+          when: last_good.BACKEND_TAG is defined
+
+        - name: Report rollback status
+          fail:
+            msg: >-
+              Deployment failed and rolled back to {{ last_good.BACKEND_TAG | default('none') }}.
+              Previous version restored.

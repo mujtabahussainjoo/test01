@@ -1,0 +1,41 @@
+# Custom Jenkins Docker build agent
+# Provides: Python 3.12 + pip + pytest + ruff, Node.js 20 + npm, Git, AWS CLI v2, Docker CLI + Buildx
+# Build (on Jenkins EC2):  docker build -f build-agent/Dockerfile.build-agent -t jenkins-docker-agent:latest .
+FROM python:3.12-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        curl ca-certificates gnupg unzip xz-utils git openssh-client jq \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node.js 20 (LTS)
+RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Python tooling for the backend
+RUN pip install --no-cache-dir pytest pytest-cov ruff
+
+# AWS CLI v2
+RUN curl -s "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip \
+    && unzip -q /tmp/awscliv2.zip -d /tmp \
+    && /tmp/aws/install --update \
+    && rm -rf /tmp/aws /tmp/awscliv2.zip
+
+# Docker CLI (static binary from official bundle) + Buildx plugin
+RUN set -eux; \
+    DOCKER_VER=27.3.1; \
+    curl -fsSL "https://download.docker.com/linux/static/stable/x86_64/docker-${DOCKER_VER}.tgz" -o /tmp/docker.tgz; \
+    tar -C /usr/local/bin --strip-components=1 -xzf /tmp/docker.tgz docker/docker; \
+    rm /tmp/docker.tgz; \
+    BUILDX_VER=0.17.0; \
+    mkdir -p /usr/local/lib/docker/cli-plugins; \
+    curl -fsSL "https://github.com/docker/buildx/releases/download/v${BUILDX_VER}/buildx-v${BUILDX_VER}.linux-amd64" \
+      -o /usr/local/lib/docker/cli-plugins/docker-buildx; \
+    chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx; \
+    docker version --format '{{.Client.Version}}' && docker buildx version
+
+WORKDIR /workspace
+CMD ["sleep", "infinity"]

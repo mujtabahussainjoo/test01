@@ -1,0 +1,16 @@
+---
+# Shared deployment variables (same image versions across DEV / TEST / UAT / PROD)
+aws_region: ap-south-1
+ecr_registry: 626777122595.dkr.ecr.ap-south-1.amazonaws.com
+
+frontend_repo: nextjs-frontend
+backend_repo: python-backend
+
+frontend_container: form-frontend
+backend_container: form-backend
+
+frontend_port: 80          # host -> container 3000
+backend_port: 8000         # host -> container 8000
+
+docker_network: formnet
+app_state_dir: /opt/formapp

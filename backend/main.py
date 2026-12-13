@@ -1,6 +1,6 @@
 from fastapi import FastAPI
-from pydantic import BaseModel, EmailStr
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, EmailStr
 
 app = FastAPI(title="Form Backend")
 
