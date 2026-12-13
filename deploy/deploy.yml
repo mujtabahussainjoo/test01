@@ -22,7 +22,7 @@
 
         - name: Parse last-good tags
           set_fact:
-            last_good: "{{ last_good_raw.content | b64decode | regex_findall('([A-Z_]+)=(\\S+)') | items2dict }}"
+            last_good: "{{ dict((line.split('=', 1)) for line in (last_good_raw.content | b64decode).splitlines() if '=' in line) }}"
           when: last_good_raw.content is defined
 
         - name: Rollback mode -> use last-good tags
