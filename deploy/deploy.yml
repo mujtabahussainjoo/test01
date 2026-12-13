@@ -14,27 +14,40 @@
   pre_tasks:
     - name: Resolve image tags (new deploy vs rollback)
       block:
-        - name: Read last-good tags file
-          slurp:
-            src: "{{ app_state_dir }}/last-good.env"
-          register: last_good_raw
-          failed_when: false
+        - name: Check if last-good record exists
+          stat:
+            path: "{{ app_state_dir }}/last-good.env"
+          register: last_good_file
 
-        - name: Parse last-good tags
+        - name: Read last-good backend tag
+          command: "awk -F= '/^BACKEND_TAG=/{print $2}' {{ app_state_dir }}/last-good.env"
+          register: lb_backend
+          failed_when: false
+          changed_when: false
+          when: last_good_file.stat.exists
+
+        - name: Read last-good frontend tag
+          command: "awk -F= '/^FRONTEND_TAG=/{print $2}' {{ app_state_dir }}/last-good.env"
+          register: lb_frontend
+          failed_when: false
+          changed_when: false
+          when: last_good_file.stat.exists
+
+        - name: Save last-good tags as facts
           set_fact:
-            last_good: "{{ dict((line.split('=', 1)) for line in (last_good_raw.content | b64decode).splitlines() if '=' in line) }}"
-          when: last_good_raw.content is defined
+            last_good_backend: "{{ (lb_backend.stdout | default('')) | trim }}"
+            last_good_frontend: "{{ (lb_frontend.stdout | default('')) | trim }}"
 
         - name: Rollback mode -> use last-good tags
           set_fact:
-            backend_tag: "{{ last_good.BACKEND_TAG }}"
-            frontend_tag: "{{ last_good.FRONTEND_TAG }}"
-          when: (use_last_good | default(false) | bool) and (last_good.BACKEND_TAG is defined)
+            backend_tag: "{{ last_good_backend }}"
+            frontend_tag: "{{ last_good_frontend }}"
+          when: use_last_good | default(false) | bool
 
         - name: Fail if rollback requested but no last-good record exists
           fail:
             msg: "Rollback requested but {{ app_state_dir }}/last-good.env has no previous deployment"
-          when: (use_last_good | default(false) | bool) and (last_good.BACKEND_TAG is not defined)
+          when: (use_last_good | default(false) | bool) and (last_good_backend | length == 0)
 
         - name: New deploy -> use given tag
           set_fact:
@@ -142,14 +155,14 @@
             docker rm -f {{ backend_container }}
           failed_when: false
           changed_when: true
-          when: last_good.BACKEND_TAG is defined
+          when: last_good_backend | length > 0
 
         - name: Roll back frontend to last-good
           command: >
             docker rm -f {{ frontend_container }}
           failed_when: false
           changed_when: true
-          when: last_good.FRONTEND_TAG is defined
+          when: last_good_frontend | length > 0
 
         - name: Restart previous backend
           command: >
@@ -157,7 +170,7 @@
             --restart unless-stopped --network {{ docker_network }}
             -p {{ backend_port }}:8000
             {{ ecr_registry }}/{{ backend_repo }}:{{ last_good.BACKEND_TAG }}
-          when: last_good.BACKEND_TAG is defined
+          when: last_good_backend | length > 0
 
         - name: Restart previous frontend
           command: >
@@ -165,7 +178,7 @@
             --restart unless-stopped --network {{ docker_network }}
             -p {{ frontend_port }}:3000
             {{ ecr_registry }}/{{ frontend_repo }}:{{ last_good.FRONTEND_TAG }}
-          when: last_good.FRONTEND_TAG is defined
+          when: last_good_frontend | length > 0
 
         - name: Verify rollback health
           uri:
@@ -173,10 +186,10 @@
             status_code: 200
           retries: 6
           delay: 5
-          when: last_good.BACKEND_TAG is defined
+          when: last_good_backend | length > 0
 
         - name: Report rollback status
           fail:
             msg: >-
-              Deployment failed and rolled back to {{ last_good.BACKEND_TAG | default('none') }}.
+              Deployment failed and rolled back to {{ last_good_backend | default('none') }}.
               Previous version restored.
