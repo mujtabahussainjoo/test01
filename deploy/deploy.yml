@@ -170,7 +170,7 @@
             docker run -d --name {{ backend_container }}
             --restart unless-stopped --network {{ docker_network }}
             -p {{ backend_port }}:8000
-            {{ ecr_registry }}/{{ backend_repo }}:{{ last_good.BACKEND_TAG }}
+            {{ ecr_registry }}/{{ backend_repo }}:{{ last_good_backend }}
           when: last_good_backend | length > 0
 
         - name: Restart previous frontend
@@ -178,7 +178,7 @@
             docker run -d --name {{ frontend_container }}
             --restart unless-stopped --network {{ docker_network }}
             -p {{ frontend_port }}:3000
-            {{ ecr_registry }}/{{ frontend_repo }}:{{ last_good.FRONTEND_TAG }}
+            {{ ecr_registry }}/{{ frontend_repo }}:{{ last_good_frontend }}
           when: last_good_frontend | length > 0
 
         - name: Verify rollback health
