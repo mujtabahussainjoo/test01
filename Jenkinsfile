@@ -21,11 +21,20 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
-                checkout scm
                 script {
+                    // branch chosen dynamically in "Build with Parameters" (synced from git)
+                    def branch = params.getOrDefault('BRANCH', 'main')
+                    sh "git fetch origin +refs/heads/*:refs/remotes/origin/* -q"
+                    sh "git checkout -B ${branch} origin/${branch}"
                     env.GIT_SHA = sh(returnStdout: true, script: 'git rev-parse --short HEAD').trim()
-                    echo "Building commit ${env.GIT_SHA}"
+                    echo "Building commit ${env.GIT_SHA} from branch ${branch}"
                 }
+            }
+        }
+
+        stage('Sync Environment Registry') {
+            steps {
+                sh 'git -C /opt/test01-ref pull -q || true'
             }
         }
 
@@ -103,24 +112,29 @@ pipeline {
             }
         }
 
-        stage('Deploy to DEV (automatic)') {
+        stage('Deploy to selected environments') {
             steps {
-                sh 'ansible-playbook -i deploy/inventory/dev.ini deploy/deploy.yml -e image_tag=$GIT_SHA'
+                script {
+                    // environments chosen dynamically in "Build with Parameters" (synced from git)
+                    def envs = (params.getOrDefault('DEPLOY_ENV', 'dev,test')).split(',')
+                    for (e in envs) {
+                        e = e.trim()
+                        if (e.isEmpty()) continue
+                        def invFile = "deploy/inventory/${e}.ini"
+                        def hasHost = sh(returnStdout: true, script: "grep -c 'ansible_host=' ${invFile} || true").trim()
+                        if (hasHost == '0') {
+                            echo "Skipping ${e}: inventory has no hosts (environment not provisioned yet)"
+                            continue
+                        }
+                        if (e == 'prod') {
+                            input message: "Approve deployment to PROD (${env.GIT_SHA})?", ok: 'Deploy to PROD'
+                        }
+                        echo "Deploying commit ${env.GIT_SHA} to ${e.toUpperCase()}"
+                        sh "ansible-playbook -i ${invFile} deploy/deploy.yml -e image_tag=${env.GIT_SHA}"
+                    }
+                }
             }
         }
-
-        stage('Deploy to TEST (after DEV succeeds)') {
-            steps {
-                sh 'ansible-playbook -i deploy/inventory/test.ini deploy/deploy.yml -e image_tag=$GIT_SHA'
-            }
-        }
-
-        // UAT / PROD — enable when those servers exist:
-        // stage('Deploy to UAT') { steps { sh 'ansible-playbook -i deploy/inventory/uat.ini deploy/deploy.yml -e image_tag=$GIT_SHA' } }
-        // stage('Deploy to PROD (manual approval)') {
-        //     steps { input message: 'Approve PROD deployment?', ok: 'Deploy to PROD'
-        //             sh 'ansible-playbook -i deploy/inventory/prod.ini deploy/deploy.yml -e image_tag=$GIT_SHA' }
-        // }
     }
 
     post {
