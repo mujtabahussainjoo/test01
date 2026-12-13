@@ -23,7 +23,8 @@ pipeline {
             steps {
                 script {
                     // branch chosen dynamically in "Build with Parameters" (synced from git)
-                    def branch = params.getOrDefault('BRANCH', 'main')
+                    def branch = params.BRANCH ?: 'main'
+                    if (!branch || branch.trim().isEmpty()) branch = 'main'
                     sh "git fetch origin +refs/heads/*:refs/remotes/origin/* -q"
                     sh "git checkout -B ${branch} origin/${branch}"
                     env.GIT_SHA = sh(returnStdout: true, script: 'git rev-parse --short HEAD').trim()
@@ -116,7 +117,9 @@ pipeline {
             steps {
                 script {
                     // environments chosen dynamically in "Build with Parameters" (synced from git)
-                    def envs = (params.getOrDefault('DEPLOY_ENV', 'dev,test')).split(',')
+                    def envParam = params.DEPLOY_ENV ?: 'dev,test'
+                    if (!envParam || envParam.trim().isEmpty()) envParam = 'dev,test'
+                    def envs = envParam.split(',')
                     for (e in envs) {
                         e = e.trim()
                         if (e.isEmpty()) continue
