@@ -38,7 +38,11 @@ pipeline {
         stage('Build Docker Images') {
             steps {
                 sh 'docker build -t $BACKEND_IMAGE ./backend'
-                sh 'docker build -t $FRONTEND_IMAGE ./frontend'
+                sh '''
+                    PUBLIC_IP=$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4)
+                    [ -z "$PUBLIC_IP" ] && PUBLIC_IP=localhost
+                    docker build --build-arg NEXT_PUBLIC_API_URL=http://$PUBLIC_IP:8000 -t $FRONTEND_IMAGE ./frontend
+                '''
             }
         }
 
@@ -53,6 +57,12 @@ pipeline {
                         -d '{"name":"ci","email":"ci@test.com","age":30,"message":"smoke test"}'
                     docker stop backend-smoke
                 '''
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                sh 'ansible-playbook deploy/deploy.yml'
             }
         }
     }
