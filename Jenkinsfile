@@ -14,6 +14,10 @@ pipeline {
         DOCKER_ARGS   = '-v /var/run/docker.sock:/var/run/docker.sock'
     }
 
+    triggers {
+        githubPush()
+    }
+
     stages {
         stage('Checkout') {
             steps {
