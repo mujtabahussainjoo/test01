@@ -124,7 +124,7 @@ pipeline {
                         e = e.trim()
                         if (e.isEmpty()) continue
                         def invFile = "deploy/inventory/${e}.ini"
-                        def hasHost = sh(returnStdout: true, script: "grep -c 'ansible_host=' ${invFile} || true").trim()
+                        def hasHost = sh(returnStdout: true, script: "grep -c '^[[:space:]]*[^#].*ansible_host=' ${invFile} || true").trim()
                         if (hasHost == '0') {
                             echo "Skipping ${e}: inventory has no hosts (environment not provisioned yet)"
                             continue
