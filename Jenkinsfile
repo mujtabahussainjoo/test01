@@ -93,11 +93,7 @@ pipeline {
         stage('Build Docker Images (SHA tag)') {
             steps {
                 sh "docker build -t \$REGISTRY/\$BACKEND_REPO:\$GIT_SHA ./backend"
-                sh '''
-                    PUBLIC_IP=$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4)
-                    [ -z "$PUBLIC_IP" ] && PUBLIC_IP=localhost
-                    docker build --build-arg NEXT_PUBLIC_API_URL=http://$PUBLIC_IP:8000 -t $REGISTRY/$FRONTEND_REPO:$GIT_SHA ./frontend
-                '''
+                sh 'docker build -t $REGISTRY/$FRONTEND_REPO:$GIT_SHA ./frontend'
             }
         }
 

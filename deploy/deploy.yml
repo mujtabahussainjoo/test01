@@ -111,6 +111,7 @@
             docker run -d --name {{ frontend_container }}
             --restart unless-stopped
             --network {{ docker_network }}
+            -e BACKEND_URL=http://{{ backend_container }}:8000
             -p {{ frontend_port }}:3000
             {{ ecr_registry }}/{{ frontend_repo }}:{{ frontend_tag }}
 
