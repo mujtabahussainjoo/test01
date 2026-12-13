@@ -35,7 +35,7 @@ RUN set -eux; \
     curl -fsSL "https://github.com/docker/buildx/releases/download/v${BUILDX_VER}/buildx-v${BUILDX_VER}.linux-amd64" \
       -o /usr/local/lib/docker/cli-plugins/docker-buildx; \
     chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx; \
-    docker version --format '{{.Client.Version}}' && docker buildx version
+    docker --version && docker buildx version
 
 WORKDIR /workspace
 CMD ["sleep", "infinity"]
