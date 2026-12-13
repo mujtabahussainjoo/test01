@@ -39,7 +39,7 @@ export default function Page() {
 
   return (
     <main>
-      <h1>Test Form</h1>
+      <h1>My Test Form</h1>
       <form onSubmit={handleSubmit}>
         <input name="name" placeholder="Name" value={form.name} onChange={handleChange} required style={fieldStyle} />
         <input name="email" type="email" placeholder="Email" value={form.email} onChange={handleChange} required style={fieldStyle} />
