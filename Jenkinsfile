@@ -35,7 +35,7 @@ pipeline {
             agent { docker { image "${AGENT_IMAGE}"; reuseNode true; args "${DOCKER_ARGS}" } }
             steps {
                 dir('backend') {
-                    sh 'HOME=/tmp pip install --no-cache-dir -r requirements.txt -r requirements-dev.txt'
+                    sh 'HOME=/tmp python -m venv .venv && HOME=/tmp .venv/bin/pip install --no-cache-dir -r requirements.txt -r requirements-dev.txt'
                 }
             }
         }
@@ -44,7 +44,7 @@ pipeline {
             agent { docker { image "${AGENT_IMAGE}"; reuseNode true; args "${DOCKER_ARGS}" } }
             steps {
                 dir('backend') {
-                    sh 'HOME=/tmp pytest -v'
+                    sh 'HOME=/tmp .venv/bin/pytest -v'
                 }
             }
         }
@@ -53,7 +53,7 @@ pipeline {
             agent { docker { image "${AGENT_IMAGE}"; reuseNode true; args "${DOCKER_ARGS}" } }
             steps {
                 dir('backend') {
-                    sh 'HOME=/tmp ruff check .'
+                    sh 'HOME=/tmp .venv/bin/ruff check .'
                 }
             }
         }
